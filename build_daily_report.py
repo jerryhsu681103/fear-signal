@@ -70,6 +70,92 @@ def mini_chart(s, title, color, light=None, fmt="{:.0f}", ref=None, ref_label=""
             f'<polyline points="{pts}" fill="none" stroke="{color}" stroke-width="2" stroke-linejoin="round"/></svg></div>')
 
 
+FED_FILE = ROOT / "data" / "fed_funds.csv"          # 聯邦基準利率目標區間（變動點：date,lower,upper）
+
+
+def load_fed_funds() -> pd.DataFrame:
+    """聯邦基準利率目標區間：先抓 FRED DFEDTARU／DFEDTARL（生效日）更新 data/fed_funds.csv，失敗就用檔案內的值。"""
+    cp = (pd.read_csv(FED_FILE, parse_dates=["date"]).set_index("date").sort_index()
+          if FED_FILE.exists() else pd.DataFrame(columns=["lower", "upper"], dtype=float))
+    try:
+        u, lo = fs.fred("DFEDTARU", "2008-12-16"), fs.fred("DFEDTARL", "2008-12-16")
+        new = pd.concat({"lower": lo, "upper": u}, axis=1).dropna().sort_index()
+        new = new[(new.diff().abs().sum(axis=1) > 0) | (np.arange(len(new)) == 0)]   # 只保留變動點
+        if len(new):
+            merged = new.combine_first(cp).sort_index()
+            merged = merged[(merged.diff().abs().sum(axis=1) > 0) | (np.arange(len(merged)) == 0)]
+            if not merged.equals(cp):
+                merged.rename_axis("date").to_csv(FED_FILE, date_format="%Y-%m-%d")
+            cp = merged
+    except Exception as e:  # noqa: BLE001
+        print("  聯邦基準利率 FRED 失敗，沿用 data/fed_funds.csv：", e)
+    return cp
+
+
+def fed_on(cp: pd.DataFrame, idx: pd.DatetimeIndex) -> pd.DataFrame:
+    """把變動點對齊到交易日（生效日起適用）。"""
+    if cp.empty:
+        return pd.DataFrame(index=idx, columns=["lower", "upper"], dtype=float)
+    return cp.reindex(cp.index.union(idx)).ffill().reindex(idx)
+
+
+def rate_chart(rr, fed, title, light=None):
+    """實質利率（線）與聯邦基準利率目標區間（色帶＋上下緣）交疊；底部色條 = 每日燈號。"""
+    rr = rr.ffill()
+    idx = rr.index
+    w, h, pl, pr, pt, pb = 1000, 200, 52, 12, 26, 34
+    vals = pd.concat([rr, fed["lower"], fed["upper"]]).dropna()
+    lo, hi = float(vals.min()), float(vals.max())
+    pad = (hi - lo) * .08 or .25
+    lo, hi = lo - pad, hi + pad
+    n = len(idx)
+    X = lambda i: pl + i / max(n - 1, 1) * (w - pl - pr)
+    Y = lambda v: pt + (1 - (v - lo) / (hi - lo)) * (h - pt - pb)
+    g = []
+    for tv in np.linspace(lo, hi, 5):
+        g.append(f'<line x1="{pl}" x2="{w-pr}" y1="{Y(tv):.1f}" y2="{Y(tv):.1f}" stroke="#e6e5e0"/>'
+                 f'<text x="{pl-6}" y="{Y(tv)+4:.1f}" text-anchor="end" class="ax">{tv:.2f}%</text>')
+    last_m = None
+    for i, d in enumerate(idx):
+        if d.month != last_m:
+            last_m = d.month
+            if i:
+                g.append(f'<line x1="{X(i):.1f}" x2="{X(i):.1f}" y1="{pt}" y2="{h-pb}" stroke="#f0efea"/>')
+            if i or d.day <= 12:
+                g.append(f'<text x="{X(i)+3:.1f}" y="{h-4}" class="ax">{d:%Y/%m}</text>')
+    if light is not None:
+        bw = (w - pl - pr) / max(n - 1, 1)
+        for i, d in enumerate(idx):
+            L = light.get(d)
+            if L in LAMP and L != "NEUTRAL":
+                g.append(f'<rect x="{X(i)-bw/2:.1f}" y="{h-pb+4}" width="{bw+.3:.1f}" height="8" fill="{LAMP[L]}"/>')
+    FED, RR = "#2a78d6", "#e07a10"
+    ok = fed.dropna()
+    if len(ok):
+        ii = [idx.get_loc(d) for d in ok.index]
+        up = [(X(i), Y(v)) for i, v in zip(ii, ok["upper"])]
+        dn = [(X(i), Y(v)) for i, v in zip(ii, ok["lower"])]
+        step = lambda P: [P[0]] + [q for a, b in zip(P, P[1:]) for q in ((b[0], a[1]), b)]
+        su, sd = step(up), step(dn)
+        poly = " ".join(f"{x:.1f},{y:.1f}" for x, y in su + sd[::-1])
+        g.append(f'<polygon points="{poly}" fill="{FED}" opacity=".14"/>')
+        for P in (su, sd):
+            g.append(f'<polyline points="{" ".join(f"{x:.1f},{y:.1f}" for x, y in P)}" fill="none" stroke="{FED}" stroke-width="1.6"/>')
+        l, u = ok.iloc[-1]
+        g.append(f'<text x="{w-pr-4}" y="{Y(u)-5:.1f}" text-anchor="end" class="ax" fill="{FED}">{l:.2f}–{u:.2f}%</text>')
+    s = rr.dropna()
+    pts = " ".join(f"{X(idx.get_loc(d)):.1f},{Y(v):.1f}" for d, v in s.items())
+    g.append(f'<polyline points="{pts}" fill="none" stroke="{RR}" stroke-width="2.2" stroke-linejoin="round"/>')
+    if len(s):
+        xe, ye = X(idx.get_loc(s.index[-1])), Y(s.iloc[-1])
+        g.append(f'<circle cx="{xe:.1f}" cy="{ye:.1f}" r="4.5" fill="{RR}" stroke="#fff" stroke-width="2"/>'
+                 f'<text x="{xe-8:.1f}" y="{ye+16:.1f}" text-anchor="end" class="ax" fill="{RR}">{s.iloc[-1]:.2f}%</text>')
+    g.append(f'<rect x="{pl+4}" y="6" width="18" height="3" fill="{RR}"/><text x="{pl+26}" y="11" class="ax">10 年實質利率（DFII10）</text>'
+             f'<rect x="{pl+200}" y="2" width="18" height="10" fill="{FED}" opacity=".3" stroke="{FED}"/>'
+             f'<text x="{pl+222}" y="11" class="ax">聯邦基準利率 目標區間</text>')
+    return f'<div class="ch"><div class="ct">{title}</div><svg viewBox="0 0 {w} {h}">{"".join(g)}</svg></div>'
+
+
 def chg(s, d, n):
     i = s.index.get_loc(d)
     return s.iloc[i] / s.iloc[i - n] - 1 if i >= n else np.nan
@@ -94,6 +180,10 @@ def main(date: str | None = None) -> Path:
     L = r["light"]
     lamp = LAMP.get(L, "#8a8984")
     conf = int(r["conf"]) if pd.notna(r["conf"]) else 0
+    fed = fed_on(load_fed_funds(), full.index)
+    fl, fu = fed.iloc[-1]
+    fed_txt = f"聯邦基準利率 {fl:.2f}–{fu:.2f}%" if pd.notna(fu) else ""
+    rr_gap = f"｜實質−基準中值 {r['rr'] - (fl + fu) / 2:+.2f}" if pd.notna(fu) and pd.notna(r.get("rr")) else ""
 
     # ── KPI：當日值、較前日、一年百分位
     def kpi(name, key, fmt, pct=None, extra="", hi_bad=True):
@@ -111,7 +201,7 @@ def main(date: str | None = None) -> Path:
         kpi("VXN", "vxn", "{:.2f}", r.get("pct_vxn")),
         kpi("VIX÷VIX3M", "ts", "{:.3f}", r.get("pct_ts"), f"<small>連續倒掛 {int(r['inv_days'] or 0)} 日</small>"),
         kpi("高收益債利差 %", "hy", "{:.2f}", r.get("pct_hy"), f"<small>5 日 {f(r.get('hy_5d'), '{:+.2f}')}</small>"),
-        kpi("10 年實質利率 %", "rr", "{:.2f}", r.get("pct_rr"), f"<small>20 日 {f(r.get('rr_20d'), '{:+.2f}')}</small>"),
+        kpi("10 年實質利率 %", "rr", "{:.2f}", r.get("pct_rr"), f"<small>20 日 {f(r.get('rr_20d'), '{:+.2f}')}</small><small>{fed_txt}{rr_gap}</small>"),
     ])
 
     # ── 三大指數快照
@@ -186,16 +276,18 @@ def main(date: str | None = None) -> Path:
     rec = "".join(
         f"<tr><td class='l'>{i:%m/%d}</td><td class='l'><span class='dot' style='background:{LAMP.get(x.light, '#ccc')}'></span>{fs.LIGHT_ZH.get(x.light, x.light).split(' ')[1] if ' ' in fs.LIGHT_ZH.get(x.light, '') else x.light}</td>"
         f"<td>{x.panic_score:.1f}</td><td>{f(x.fg, '{:.0f}')}</td><td>{x.vix:.2f}</td><td>{f(x.move, '{:.1f}')}</td><td>{f(x.vxn, '{:.1f}')}</td>"
-        f"<td>{f(x.ts, '{:.3f}')}</td><td>{f(x.hy, '{:.2f}')}</td><td>{int(x.conf) if pd.notna(x.conf) else 0:+d}</td>"
+        f"<td>{f(x.ts, '{:.3f}')}</td><td>{f(x.hy, '{:.2f}')}</td><td>{f(x.rr, '{:.2f}')}</td><td>{int(x.conf) if pd.notna(x.conf) else 0:+d}</td>"
         f"<td>{x.spx:,.0f}</td><td class='l'>{action(x)}</td></tr>" for i, x in last10.iterrows())
     rec_tbl = ("<table class='sm'><tr><th class='l'>日期</th><th class='l'>燈號</th><th>分數</th><th>F&amp;G</th><th>VIX</th><th>MOVE</th>"
-               f"<th>VXN</th><th>VIX÷3M</th><th>HY%</th><th>確認</th><th>S&amp;P</th><th class='l'>建議動作</th></tr>{rec}</table>")
+               f"<th>VXN</th><th>VIX÷3M</th><th>HY%</th><th>實質%</th><th>確認</th><th>S&amp;P</th><th class='l'>建議動作</th></tr>{rec}</table>")
 
     six = full.iloc[-126:]
     lights = six["light"].to_dict()
     charts = (mini_chart(six["panic_score"], "綜合恐慌分數（近 6 個月；底部色條 = 每日燈號）", "#6250d6", lights)
               + mini_chart(six["spx"], "S&amp;P 500（近 6 個月）", "#2a78d6", lights, fmt="{:,.0f}")
-              + mini_chart(six["vix"], "VIX（虛線 = 單獨綠燈門檻 30）", "#d03b3b", lights, fmt="{:.0f}", ref=fs.GREEN_VIX_ALONE, ref_label="VIX 30"))
+              + mini_chart(six["vix"], "VIX（虛線 = 單獨綠燈門檻 30）", "#d03b3b", lights, fmt="{:.0f}", ref=fs.GREEN_VIX_ALONE, ref_label="VIX 30")
+              + rate_chart(six["rr"], fed.loc[six.index],
+                           "10 年實質利率 vs 聯邦基準利率（近 6 個月；色帶 = 目標區間，底部色條 = 每日燈號）", lights))
 
     dd = sig.get("data_dates") or {}
     stale = [k.upper() for k in (sig.get("stale") or [])] if latest else []
@@ -257,7 +349,7 @@ ul{{margin:3px 0;padding-left:17px}}li{{margin:2px 0}}.ch{{margin:4px 0 6px}}.ct
 
 <h2>七、近 10 個交易日紀錄</h2>
 {rec_tbl}
-<div class="sub" style="margin-top:8px">資料來源：{src}。本報告為紀律框架的回測與提示，非投資建議；過去報酬不代表未來。</div>
+<div class="sub" style="margin-top:8px">資料來源：{src}；聯邦基準利率：FRED DFEDTARU／DFEDTARL（生效日，備援 data/fed_funds.csv）。本報告為紀律框架的回測與提示，非投資建議；過去報酬不代表未來。</div>
 </body></html>"""
     OUT.mkdir(parents=True, exist_ok=True)
     hp, pdf = OUT / f"daily_report_{d:%Y-%m-%d}.html", OUT / f"daily_report_{d:%Y-%m-%d}.pdf"
