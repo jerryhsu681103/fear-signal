@@ -1,6 +1,6 @@
 {
   "date": "2026-12-21",
-  "generated_at": "2026-12-22 00:14 UTC",
+  "generated_at": "2026-12-22 03:30 UTC",
   "light": "NEUTRAL",
   "light_zh": "⚪ 灰燈 無訊號",
   "changed": false,
@@ -75,7 +75,7 @@
     "ndx": "Yahoo ^NDX",
     "sox": "Yahoo ^SOX",
     "fg": "GitHub 鏡像",
-    "vix": "CBOE 官方 + 手動補值 1 筆",
+    "vix": "CBOE 官方",
     "move": "Yahoo ^MOVE",
     "vxn": "Yahoo ^VXN + 歷史種子",
     "vix3m": "Yahoo ^VIX3M + 歷史種子",
@@ -91,7 +91,7 @@
     "move": "2026-12-21",
     "vxn": "2026-12-21",
     "vix3m": "2026-12-21",
-    "hy": "2026-12-16",
+    "hy": "2026-12-18",
     "rr": "2026-12-21"
   },
   "stale": [
@@ -103,8 +103,8 @@
     "vix3m": 19.89,
     "ts": 0.8547,
     "inv_days": 0.0,
-    "hy": 3.89,
-    "hy_5d": 0.24,
+    "hy": 3.65,
+    "hy_5d": -0.15,
     "rr": 2.87,
     "rr_20d": 0.1,
     "conf": 0.0
