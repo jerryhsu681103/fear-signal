@@ -1,17 +1,17 @@
 {
   "date": "2026-12-24",
-  "generated_at": "2026-12-25 02:46 UTC",
+  "generated_at": "2026-12-26 02:37 UTC",
   "light": "NEUTRAL",
   "light_zh": "⚪ 灰燈 無訊號",
   "changed": false,
   "prev_light": "NEUTRAL",
-  "fg": 48.7,
+  "fg": 54.3,
   "vix": 14.82,
   "move": 82.73,
-  "fear_fg": 30.9,
+  "fear_fg": 26.7,
   "fear_vix": 6.4,
   "fear_move": 66.1,
-  "panic_score": 34.5,
+  "panic_score": 33.1,
   "hist_when_same_light": {
     "天數": 1395.0,
     "事件數": 33.0,
@@ -86,7 +86,7 @@
     "spx": "2026-12-24",
     "ndx": "2026-12-24",
     "sox": "2026-12-24",
-    "fg": "2026-12-23",
+    "fg": "2026-12-24",
     "vix": "2026-12-24",
     "move": "2026-12-24",
     "vxn": "2026-12-24",
@@ -95,7 +95,6 @@
     "rr": "2026-12-24"
   },
   "stale": [
-    "fg",
     "hy"
   ],
   "macro": {
